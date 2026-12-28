@@ -48,16 +48,27 @@ internal sealed partial class Panel : Window
     private readonly string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"QuotaBar");
     private string StateFile => Path.Combine(root,"state.json");
     private readonly DispatcherTimer timer = new(DispatcherPriority.Background);
+    private readonly PinSave pinSave=new();
     private readonly CancellationTokenSource exit = new();
     private CancellationTokenSource? login, marketRequest;
     private readonly bool demo;
     private bool probing, changing, modal, quitting;
     private bool busy => probing || changing || login != null;
+    private bool CanUse(Profile p) => !changing && login==null && p.Available();
     private bool English => data.English ?? CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "zh";
     private string T(string zh,string en) => English ? en : zh;
     private string? executable;
-    private string? message;
+    private string? message,refreshNotice;
     private DateTimeOffset clearAt, lastHide;
+
+    private void RefreshNotice(Page target,string text)
+    {
+        if (!IsVisible || page!=target || message!=null || changing || login!=null) return;
+        refreshNotice=text;
+        clearAt=Now.AddSeconds(4);
+        UpdateHeading();
+        Schedule();
+    }
     private bool storageError;
     private static DateTimeOffset Now => DateTimeOffset.UtcNow;
     private bool Battery => data.Adaptive && Forms.SystemInformation.PowerStatus.PowerLineStatus == Forms.PowerLineStatus.Offline;
@@ -133,6 +144,7 @@ internal sealed partial class Panel : Window
     private void Cleanup()
     {
         quitting=true;
+        if (pinSave.Take(Now,closing:true) || storageError) Save();
         Microsoft.Win32.SystemEvents.PowerModeChanged -= PowerChanged;
         Microsoft.Win32.SystemEvents.TimeChanged -= ClockChanged;
         timer.Stop();exit.Cancel();tray.Visible=false;tray.ContextMenuStrip?.Dispose();tray.Dispose();icon.Dispose();
@@ -141,11 +153,14 @@ internal sealed partial class Panel : Window
     private void Save()
     {
         if (demo) return;
-        try { data.Save(StateFile);storageError=false; } catch { storageError=true; }
+        var previous=storageError;
+        try { data.Save(StateFile);pinSave.Saved();storageError=false; } catch { storageError=true; }
+        if (previous!=storageError && IsVisible) Render();
     }
 
     private void Tell(string text)
     {
+        refreshNotice=null;
         message=text;
         clearAt=Now.AddSeconds(4);
         if (IsVisible) Render();
@@ -157,7 +172,7 @@ internal sealed partial class Panel : Window
         if (quitting || modal) return;
         page=target==Page.Prices && !data.Prices ? Page.Home : target;
         screen=Forms.Screen.FromPoint(Forms.Cursor.Position);
-        message=null;
+        message=refreshNotice=null;
         if (!demo && !busy && !profiles.Matches)
         {
             try { profiles.Initialize(Fallback); } catch { storageError=true; }
@@ -188,7 +203,7 @@ internal sealed partial class Panel : Window
         if (IsVisible)
         {
             if (page!=Page.Settings) next=now.AddTicks(TimeSpan.TicksPerMinute-now.Ticks%TimeSpan.TicksPerMinute);
-            if (message!=null && clearAt<next) next=clearAt;
+            if ((message!=null || refreshNotice!=null) && clearAt<next) next=clearAt;
             if (page==Page.Home)
                 foreach (var profile in data.Profiles)
                     if (profile.Usage is { } usage)
@@ -212,6 +227,7 @@ internal sealed partial class Panel : Window
                 if (due<next) next=due;
             }
         }
+        if (pinSave.Deadline is {} saveAt && saveAt<next) next=saveAt;
         if (next==DateTimeOffset.MaxValue) return;
         timer.Interval=TimeSpan.FromMilliseconds(Math.Clamp((next-now).TotalMilliseconds+40,100,1800000));
         timer.Start();
@@ -220,6 +236,8 @@ internal sealed partial class Panel : Window
     private void Tick()
     {
         if (quitting) return;
+        if (pinSave.Take(Now)) Save();
+        if (refreshNotice!=null && Now>=clearAt) { refreshNotice=null; if (IsVisible) UpdateHeading(); }
         if (message!=null && Now>=clearAt) { message=null; if (IsVisible) Render(); }
         if (!data.Pause && !demo)
         {
@@ -247,12 +265,13 @@ internal sealed partial class Panel : Window
             if (manual)
             {
                 var seconds=(int)Math.Ceiling((data.Profiles.Min(p=>p.Due(now,battery,true))-now).TotalSeconds);
-                Tell(T($"请在 {seconds} 秒后重试",$"Retry in {seconds}s"));
+                RefreshNotice(Page.Home,T($"请在 {seconds} 秒后重试",$"Retry in {seconds}s"));
             }
             return;
         }
         probing=true;
-        if (IsVisible && page!=Page.Prices) Render();
+        foreach (var p in due) p.Refreshing=true;
+        UpdateProbeControls();
         using var pool = new SemaphoreSlim(2);
         try
         {
@@ -277,14 +296,15 @@ internal sealed partial class Panel : Window
                 finally
                 {
                     p.Attempt=Now;
+                    p.Refreshing=false;
                     pool.Release();
-                    if (p.Id==data.Selected && due.Length>1 && IsVisible && page==Page.Home) Render();
+                    if (IsVisible && page==Page.Home && !renderQueued && accountRows.TryGetValue(p,out var update)) update();
                 }
             }));
             Save();
-            if (manual && due.All(p=>p.Error==null)) Tell(T("额度已更新","Quotas updated"));
+            if (manual) RefreshNotice(Page.Home,data.RefreshResult(due.Count(p=>p.Error==null),English));
         }
-        finally { probing=false; if (IsVisible && (page!=Page.Prices || storageError)) Render();Schedule(); }
+        finally { probing=false; UpdateProbeControls();Schedule(); }
     }
 
     private async Task Prices(bool manual,bool opening=false)
@@ -295,7 +315,7 @@ internal sealed partial class Panel : Window
         if (due>now)
         {
             int seconds=(int)Math.Ceiling((due-now).TotalSeconds);
-            if (manual) Tell(data.Offline ? T($"请在 {seconds} 秒后重试",$"Retry in {seconds}s") : T("刚刚检查过","Just checked"));
+            if (manual) RefreshNotice(Page.Prices,data.Offline ? T($"请在 {seconds} 秒后重试",$"Retry in {seconds}s") : T("刚刚检查过","Just checked"));
             return;
         }
         var old=data.Market;
@@ -309,14 +329,14 @@ internal sealed partial class Panel : Window
             data.Market=snap;data.Offline=false;
             var alert=Radar.Record(snap,data.History,data.Alerts ? Radar.Plans[data.Pin] : null,Now);
             if (alert!=null) tray.ShowBalloonTip(5000,"PriceAI · "+Radar.Name(data.Pin,English),T("本机新低","New local low")+$"  ¥{alert:0.00}",Forms.ToolTipIcon.Info);
-            if (manual) Tell(old?.Id==snap.Id ? T("报价未变","No change") : T("报价已更新","Prices updated"));
+            if (manual) RefreshNotice(Page.Prices,Radar.SamePrices(old,snap) ? T("价格未变","Prices unchanged") : T("报价已更新","Prices updated"));
         }
         catch
         {
             if (!source.IsCancellationRequested)
             {
                 data.Offline=true;
-                if (manual) Tell(T("报价刷新失败，60 秒后可重试","Price refresh failed. Retry in 60s."));
+                if (manual) RefreshNotice(Page.Prices,T("报价失败，60 秒后重试","Failed. Retry in 60s"));
             }
         }
         finally
@@ -358,14 +378,14 @@ internal sealed partial class Panel : Window
             page=Page.Home;
             Tell(T("登录成功","Signed in"));
         }
-        catch { Tell(cts.IsCancellationRequested ? T("已取消登录","Sign-in cancelled") : T("未能确认登录，请重新尝试","Could not confirm sign-in. Try again.")); }
+        catch { Tell(cts.IsCancellationRequested ? T("已取消登录","Sign-in cancelled") : T("未能确认登录，请重新尝试","Could not confirm sign-in. Try again.")); return; }
         finally { login=null; if (IsVisible) Render(); Schedule(); }
         await Refresh(true);
     }
 
     private async Task Switch(Profile p)
     {
-        if (busy || p.Id==data.Selected) return;
+        if (!CanUse(p) || p.Id==data.Selected) return;
         if (demo) { data.Selected=p.Id;Render();return; }
         changing=true;
         try
@@ -404,7 +424,7 @@ internal sealed partial class Panel : Window
 
     private void StartCLI(Profile p)
     {
-        if (demo || busy) return;
+        if (demo || !CanUse(p)) return;
         try
         {
             var info=Codex.Command(executable,profiles.Home(p.Id));

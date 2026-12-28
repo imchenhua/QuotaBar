@@ -12,6 +12,9 @@ internal sealed class Profile
 {
     public Guid Id { get; init; }
     public Usage? Usage { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Refreshing { get; set; }
+    public bool Available() => !Refreshing && Usage != null;
     public DateTimeOffset Attempt { get; set; }
     public DateTimeOffset Retry { get; set; }
     public Problem? Error { get; set; }
@@ -40,6 +43,19 @@ internal sealed class Profile
     }
 }
 
+internal sealed class PinSave
+{
+    public DateTimeOffset? Deadline { get; private set; }
+    public void Changed(DateTimeOffset now) => Deadline=now.AddMilliseconds(300);
+    public void Saved() => Deadline=null;
+    public bool Take(DateTimeOffset now,bool closing=false)
+    {
+        if (Deadline is not {} due || (!closing && due>now && due-now<=TimeSpan.FromMilliseconds(300))) return false;
+        Deadline=null;
+        return true;
+    }
+}
+
 internal sealed class Preferences
 {
     public bool? English { get; set; }
@@ -50,6 +66,13 @@ internal sealed class Preferences
     public int Pin { get; set; }
     public string? Executable { get; set; }
     public List<Profile> Profiles { get; set; } = [new()];
+    public string RefreshResult(int updated,bool en)
+    {
+        int total=Profiles.Count;
+        if (updated==total) return en ? "Quotas updated" : "额度已更新";
+        if (updated==0) return en ? "Update failed" : "额度刷新失败";
+        return en ? $"Updated {updated}/{total}" : $"已更新 {updated}/{total} 个账号";
+    }
     public Snapshot? Market { get; set; }
     public Dictionary<string, History> History { get; set; } = new();
     public DateTimeOffset LastCheck { get; set; }
@@ -118,11 +141,11 @@ internal sealed class Profiles(Preferences data, string root, Func<string?> read
     // 仅在用户主动切换时修改当前用户的 CODEX_HOME，不处理令牌和登录文件。
     public async Task Switch(Profile target, Func<string,Task<Usage>> verify)
     {
-        if (!data.Profiles.Contains(target) || target.Id == data.Selected || target.Usage == null || !Matches) throw new InvalidOperationException();
+        if (!data.Profiles.Contains(target) || target.Id == data.Selected || target.Refreshing || target.Usage == null || !Matches) throw new InvalidOperationException();
         var original = data.Selected;
         var email = target.Usage.Email;
         var actual = await verify(Home(target.Id));
-        if (actual.Email != email || !Matches || original != data.Selected || !data.Profiles.Contains(target)) throw new InvalidOperationException();
+        if (actual.Email != email || !Matches || original != data.Selected || !data.Profiles.Contains(target) || target.Refreshing || target.Usage?.Email != email) throw new InvalidOperationException();
         Select(target.Id);
     }
 

@@ -36,6 +36,17 @@ internal static class Radar
         return await response.Content.ReadAsByteArrayAsync(ct);
     }
 
+    public static bool SamePrices(Snapshot? previous, Snapshot next)
+    {
+        if (previous==null || previous.Stale!=next.Stale || previous.Quotes.Count!=next.Quotes.Count) return false;
+        foreach (var (plan,q) in next.Quotes)
+        {
+            if (!previous.Quotes.TryGetValue(plan,out var old) || old.Price!=q.Price ||
+                old.Warranty!=q.Warranty || (old.Count==0)!=(q.Count==0)) return false;
+        }
+        return true;
+    }
+
     private static decimal? Cny(JsonElement offer)
     {
         if (offer.ValueKind != JsonValueKind.Object || offer.GetProperty("currency").GetString() != "CNY" ||

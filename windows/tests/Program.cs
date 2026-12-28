@@ -42,6 +42,37 @@ try
     for(int i=0;i<60;i++) Check(market.MarketDue(now.AddSeconds(i),true,i%2==0)==now.AddSeconds(60),"重复操作不得推迟失败重试");
     Check(market.MarketDue(clockBack,false)==clockBack,"回拨后报价重查");
     Console.WriteLine("通过：待复核、冷却边界、省电调度、时钟回拨及连续 60 次重试");
+    var pinSave=new PinSave();
+    var pinPrefs=new Preferences();
+    var pinPath=Path.Combine(temp,"pin.json");
+    int writes=0;
+    void Persist(DateTimeOffset time,bool closing=false)
+    {
+        if (!pinSave.Take(time,closing)) return;
+        pinPrefs.Save(pinPath);writes++;
+    }
+    for(int i=0;i<100;i++)
+    {
+        var at=now.AddMilliseconds(i*40);
+        pinPrefs.Pin=(i+2)%4;
+        pinSave.Changed(at);
+        Persist(at.AddMilliseconds(39));
+    }
+    var last=now.AddMilliseconds(3960);
+    Persist(last.AddMilliseconds(299));
+    Check(writes==0,"连续置顶不应逐次写盘");
+    Persist(last.AddMilliseconds(300));
+    Check(writes==1 && Preferences.Load(pinPath).Pin==1,"合并为最后一次选择");
+    pinPrefs.Pin=3;pinSave.Changed(last.AddSeconds(1));
+    Persist(last.AddSeconds(1),true);Persist(last.AddSeconds(2),true);
+    Check(writes==2 && Preferences.Load(pinPath).Pin==3,"退出时保存一次未落盘的选择");
+    pinSave.Changed(last);pinSave.Saved();Persist(last.AddSeconds(1));
+    Check(writes==2,"其他保存已包含置顶，不应重复写盘");
+    pinSave.Changed(now);
+    Check(pinSave.Take(clockBack) && pinSave.Deadline==null,"系统时间回拨不应长时间延迟写盘");
+    pinPrefs.Profiles.Add(new Profile{Id=Guid.NewGuid()});
+    Check(pinPrefs.RefreshResult(1,false)=="已更新 1/2 个账号" && pinPrefs.RefreshResult(0,true)=="Update failed" && pinPrefs.RefreshResult(2,true)=="Quotas updated","部分刷新反馈");
+    Console.WriteLine("通过：100 次快速置顶合并为 1 次写盘，退出立即保存，部分成功单独反馈");
     var account = new Profile { Attempt=now };
     account.Accept(view);account.Failed(Problem.Limited,now);
     Check(account.Usage==view && !account.Ready(now.AddSeconds(30),true,false) && account.Ready(now.AddMinutes(3),false,false),"限流");
@@ -89,6 +120,20 @@ try
     var other=new Profile { Id=Guid.NewGuid(),Usage=view };
     prefs.Profiles.Add(other);
     Task<Usage> Good(string path) => Task.FromResult(view);
+    other.Refreshing=true;
+    Check(!other.Available(),"刷新中的目标不能操作");
+    await Reject<InvalidOperationException>(()=>profiles.Switch(other,Good));
+    other.Refreshing=false;
+    await Reject<InvalidOperationException>(()=>profiles.Switch(other,path=> {other.Refreshing=true;return Good(path);}));
+    other.Refreshing=false;
+    Check(env==null && prefs.Selected==Guid.Empty,"核对期间状态变化不得切换");
+    var slow=new Profile {Id=Guid.NewGuid(),Usage=view,Refreshing=true};
+    prefs.Profiles.Add(slow);
+    Check(other.Available() && !slow.Available(),"慢账号不能锁住其他账号");
+    await profiles.Switch(other,Good);
+    Check(env==profiles.Home(other.Id) && !Preferences.Load(file).Profiles.Last().Refreshing,"刷新中的状态不得跨启动保存");
+    profiles.Restore();
+    Console.WriteLine("通过：慢账号隔离、目标刷新互斥、切换中二次检查与重启恢复");
     await Reject<InvalidOperationException>(()=>profiles.Switch(other,_=>Task.FromResult(view with {Email="wrong"})));
     deny=true;await Reject<IOException>(()=>profiles.Switch(other,Good));deny=false;
     Check(env==null && prefs.Selected==Guid.Empty,"写入失败须回滚");
@@ -125,6 +170,19 @@ try
     await Reject<InvalidDataException>(()=>Radar.Read(null,now,default,Get));
     var history=prefs.History;
     var plus=Radar.Plans[0];
+    var later=data with {Id="later",At=now.AddMinutes(5),Quotes=new(data.Quotes)};
+    later.Quotes[plus]=data.Quotes[plus] with {Count=50,At=later.At};
+    Check(Radar.SamePrices(data,later) && !Radar.SamePrices(null,later),"仅快照时间、在售数量改变不算变价");
+    Check(!Radar.SamePrices(data,later with {Stale=true}),"过期状态必须单独处理");
+    later.Quotes[plus]=later.Quotes[plus] with {Warranty=110};
+    Check(!Radar.SamePrices(data,later),"质保报价改变");
+    later.Quotes[plus]=data.Quotes[plus] with {Price=108};
+    Check(!Radar.SamePrices(data,later),"最低价改变");
+    later.Quotes[plus]=new(0,null,null,later.At);
+    Check(!Radar.SamePrices(data,later),"缺货状态改变");
+    later.Quotes.Remove(plus);
+    Check(!Radar.SamePrices(data,later),"缺失档位不能提示价格未变");
+    Console.WriteLine("通过：区分快照时间、在售数量、质保、价格、缺货与缺失档位");
     Check(Radar.Record(data,history,plus,now)==null,"首次静默");
     data.Quotes[plus]=new(2,105,null,now.AddSeconds(1));
     Check(Radar.Record(data with {Stale=true},history,plus,now)==null && Radar.Record(data,history,plus,now)==105 && Radar.Record(data,history,plus,now)==null,"过期与触发");

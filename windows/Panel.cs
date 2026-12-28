@@ -83,7 +83,7 @@ internal sealed partial class Panel
     private void Navigate(Page target)
     {
         if (target==page) return;
-        page=target;message=null;Render(true);Schedule();
+        page=target;message=refreshNotice=null;Render(true);Schedule();
     }
     private TextBlock Text(string value, double size=13, Brush? color=null, bool bold=false, bool wrap=false) => new()
     {
@@ -122,15 +122,19 @@ internal sealed partial class Panel
         border.AppendChild(presenter);
         return new ControlTemplate(typeof(Button)){VisualTree=border};
     }
-    private Button ActionButton(object content, Action action, string hint, bool selected=false, bool enabled=true)
+    private Brush ButtonFill(bool selected,bool hover) => hover
+        ? selected ? (dark?Paint(0x24584E):Paint(0xC3EDDF)) : (dark?Paint(0x303B40):Paint(0xEEF3F5))
+        : selected ? Tint : Brushes.Transparent;
+    private Button ActionButton(object content, Action action, string hint, bool selected=false, bool enabled=true, int? plan=null)
     {
         var b=new Button {Content=content is string s ? Text(s,12,selected ? Accent : Ink,true) : content,
             Cursor=Cursors.Hand,Background=selected?Tint:Brushes.Transparent,ToolTip=hint,Padding=new Thickness(7,5,7,5),
             MinHeight=29,MinWidth=29,HorizontalContentAlignment=HorizontalAlignment.Stretch,IsEnabled=enabled,Opacity=enabled?1:0.5};
         AutomationProperties.SetName(b,hint);
+        b.IsEnabledChanged+=(_,_)=>b.Opacity=b.IsEnabled ? 1 : 0.5;
         b.Template=content is string ? centered : stretched;
-        b.MouseEnter+=(_,_)=>b.Background=selected ? (dark?Paint(0x24584E):Paint(0xC3EDDF)) : (dark?Paint(0x303B40):Paint(0xEEF3F5));
-        b.MouseLeave+=(_,_)=>b.Background=selected?Tint:Brushes.Transparent;
+        void Hover(object sender,MouseEventArgs e) => b.Background=ButtonFill(plan.HasValue ? data.Pin==plan : selected,b.IsMouseOver);
+        b.MouseEnter+=Hover;b.MouseLeave+=Hover;
         b.Click+=(_,_)=>action();return b;
     }
     private Button Glyph(string code,string hint,Action action,bool enabled=true)
@@ -146,6 +150,22 @@ internal sealed partial class Panel
     }
 
     private readonly List<Action<DateTimeOffset>> timeLabels=[];
+    private readonly Dictionary<Profile,Action> accountRows=new();
+    private readonly Dictionary<Profile,Action> accountControls=new();
+    private Button? refreshButton;
+    private TextBlock? refreshStatus;
+    private void UpdateProbeControls()
+    {
+        if (!IsVisible || renderQueued || page==Page.Prices) return;
+        if (page==Page.Settings || accountRows.Count!=data.Profiles.Count)
+        {
+            Render();
+            return;
+        }
+        if (refreshButton!=null) refreshButton.IsEnabled=!demo && !busy;
+        if (refreshStatus!=null) refreshStatus.Visibility=probing ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var update in accountControls.Values) update();
+    }
     private bool renderQueued;
     private void UpdateTimes(DateTimeOffset now)
     {
@@ -171,26 +191,45 @@ internal sealed partial class Panel
         });
     }
 
+    private TextBlock heading=null!;
+    private void UpdateHeading()
+    {
+        heading.Text=refreshNotice ?? (page switch { Page.Home=>"QuotaBar",Page.Prices=>T("ChatGPT 代充比价","ChatGPT prices"),_=>T("设置","Settings") });
+        heading.ToolTip=refreshNotice;
+        heading.FontSize=refreshNotice==null ? 16 : 12;
+        heading.Foreground=refreshNotice==null ? Ink : Accent;
+    }
+
     private void BuildPage(bool transition)
     {
         timeLabels.Clear();
+        accountRows.Clear();accountControls.Clear();
+        refreshButton=null;refreshStatus=null;
+        pinChoices.Clear();lowLabel=null;
         try { dark=Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1) is int x && x==0; }
         catch { dark=false; }
         shell.Background=Surface;shell.BorderBrush=Line;
         header.Children.Clear();body.Children.Clear();
-        var left=new StackPanel {Orientation=Orientation.Horizontal};
+        var left=new DockPanel();
         if(page==Page.Home) left.Children.Add(new Image {Source=Icon, Width=26,Height=26,Margin=new Thickness(0,0,6,0)});
         else left.Children.Add(Glyph("\uE72B",T("返回","Back"),()=>Navigate(Page.Home)));
-        string title=page switch { Page.Home=>"QuotaBar",Page.Prices=>T("ChatGPT 代充比价","ChatGPT prices"),_=>T("设置","Settings") };
-        left.Children.Add(Text(title,16,Ink,true));
-        if(demo || data.Pause) left.Children.Add(new Border { Child=Text(demo?T("示例","Demo"):T("已暂停","Paused"),11,Warn), Margin=new Thickness(8,0,0,0) });
+        if(demo || data.Pause)
+        {
+            var badge=new Border { Child=Text(demo?T("示例","Demo"):T("已暂停","Paused"),11,Warn), Margin=new Thickness(8,0,0,0) };
+            DockPanel.SetDock(badge,Dock.Right);left.Children.Add(badge);
+        }
+        heading=Text("",16,Ink,true);
+        UpdateHeading();left.Children.Add(heading);
         var right=new StackPanel { Orientation=Orientation.Horizontal };
-        if(page==Page.Settings) right.Children.Add(Text("2.7.0 Preview 2",12,Muted));
+        if(page==Page.Settings) right.Children.Add(Text("2.7.0 Preview 3",12,Muted));
         else
         {
             bool active=page==Page.Home ? probing : marketRequest!=null;
-            if(active) right.Children.Add(Text(T("刷新中…","Updating…"),11,Muted));
-            right.Children.Add(Glyph("\uE72C",T("刷新","Refresh")+"  Ctrl+R",Reload,!demo && (page==Page.Home ? !busy : !active)));
+            refreshStatus=Text(T("刷新中…","Updating…"),11,Muted);
+            refreshStatus.Visibility=active ? Visibility.Visible : Visibility.Collapsed;
+            right.Children.Add(refreshStatus);
+            refreshButton=Glyph("\uE72C",T("刷新","Refresh")+"  Ctrl+R",Reload,!demo && (page==Page.Home ? !busy : !active));
+            right.Children.Add(refreshButton);
             if(page==Page.Home) right.Children.Add(Glyph("\uE713",T("设置","Settings")+"  Ctrl+,",()=>Navigate(Page.Settings)));
         }
         right.Children.Add(Glyph("\uE8BB",T("收起到托盘","Hide to tray")+"  Esc",Dismiss));
@@ -233,39 +272,12 @@ internal sealed partial class Panel
             foreach(var p in data.Profiles.OrderByDescending(p=>p.Id==data.Selected))
             {
                 if(index++>0) Add(Divider());
-                var u=p.Usage; bool current=p.Id==data.Selected;
-                var name=Text(u?.Email ?? (p.Id==Guid.Empty?T("默认账号","Default account"):T("GPT 账号","GPT account")),14,Ink,true);
-                name.ToolTip=u?.Email;
-                string plan=u?.Plan.ToLowerInvariant() switch {"prolite"=>"Pro Lite","plus"=>"Plus","pro"=>"Pro","free"=>"Free",_=>u?.Plan ?? ""};
-                var tools=new List<UIElement>{ Text(plan,12,Muted) };
-                if(u!=null && !demo) tools.Add(Glyph("\uE756",T("用此账号打开 Codex 终端","Open Codex with this account"),()=>StartCLI(p),!busy));
-                if(data.Profiles.Count>1)
-                {
-                    if(current) tools.Add(Text(T("当前","Current"),12,Accent,true));
-                    else if(u!=null) tools.Add(ActionButton(T("切换","Switch"),()=>_=Switch(p),T("切换默认 Codex 目录","Switch the default Codex home"),true,!busy));
-                }
-                Add(Row(name,tools.ToArray()),3);
-                if(u!=null)
-                {
-                    string? group=null;
-                    foreach(var w in u.Windows)
-                    {
-                        if(group!=w.Bucket && !w.Bucket.Equals("codex",StringComparison.OrdinalIgnoreCase)) Add(Text(w.Bucket,12,Muted,true),6);
-                        group=w.Bucket;Quota(w);
-                    }
-                }
-                if(p.Error is {} error)
-                {
-                    Add(Text(ErrorText(error)+(u!=null ? T(" · 上次数据"," · Cached") : ""),12,Warn,false,true),6);
-                    if(error is Problem.SignedOut or Problem.Key) Add(ActionButton(T("浏览器登录","Sign in via browser"),()=>_=SignIn(p),T("登录 ChatGPT","Sign in to ChatGPT"),true,!busy),6);
-                }
-                else if(u==null) Add(Text(data.Pause && !probing ? T("已暂停，按 Ctrl+R 读取额度","Paused. Press Ctrl+R to check quotas.") : T("正在读取额度…","Reading quotas…"),12,Muted),6);
-                else
-                {
-                    var stamp=Text(T("上次更新 ","Last update ")+u.Fetched.ToLocalTime().ToString("MM/dd HH:mm"),12,Warn);
-                    void UpdateStamp(DateTimeOffset now) => stamp.Visibility=now-u.Fetched>TimeSpan.FromMinutes(30) ? Visibility.Visible : Visibility.Collapsed;
-                    UpdateStamp(Now);timeLabels.Add(UpdateStamp);Add(stamp,4);
-                }
+                var host=new StackPanel();
+                var clocks=new List<Action<DateTimeOffset>>();
+                Add(host);
+                timeLabels.Add(now=> { foreach(var tick in clocks) tick(now); });
+                accountRows[p]=()=>BuildAccount(p,host,clocks);
+                accountRows[p]();
             }
         }
         if(!data.Prices) return;
@@ -277,7 +289,60 @@ internal sealed partial class Panel
         Add(ActionButton(Row(line,amount,Text("›",20,Muted)),()=>Navigate(Page.Prices),T("查看四档订阅报价","Compare subscription prices")));
     }
 
-    private void Quota(WindowLimit w)
+    private void BuildAccount(Profile p,StackPanel host,List<Action<DateTimeOffset>> clocks)
+    {
+        host.Children.Clear();clocks.Clear();
+        void Append(FrameworkElement item,double top)
+        {
+            item.Margin=new Thickness(0,top,0,0);
+            host.Children.Add(item);
+        }
+        var u=p.Usage;
+        var name=Text(u?.Email ?? (p.Id==Guid.Empty?T("默认账号","Default account"):T("GPT 账号","GPT account")),14,Ink,true);
+        name.ToolTip=u?.Email;
+        string plan=u?.Plan.ToLowerInvariant() switch {"prolite"=>"Pro Lite","plus"=>"Plus","pro"=>"Pro","free"=>"Free",_=>u?.Plan ?? ""};
+        var tools=new List<UIElement>{ Text(plan,12,Muted) };
+        Button? signIn=null;
+        accountControls[p]=()=>
+        {
+            foreach (var item in tools) if (item is Button button) button.IsEnabled=CanUse(p);
+            if (signIn!=null) signIn.IsEnabled=!busy;
+        };
+        if(u!=null && !demo) tools.Add(Glyph("\uE756",T("用此账号打开 Codex 终端","Open Codex with this account"),()=>StartCLI(p),CanUse(p)));
+        if(data.Profiles.Count>1)
+        {
+            if(p.Id==data.Selected) tools.Add(Text(T("当前","Current"),12,Accent,true));
+            else if(u!=null) tools.Add(ActionButton(T("切换","Switch"),()=>_=Switch(p),T("切换默认 Codex 目录","Switch the default Codex home"),true,CanUse(p)));
+        }
+        Append(Row(name,tools.ToArray()),3);
+        if(u!=null)
+        {
+            string? group=null;
+            foreach(var w in u.Windows)
+            {
+                if(group!=w.Bucket && !w.Bucket.Equals("codex",StringComparison.OrdinalIgnoreCase)) Append(Text(w.Bucket,12,Muted,true),6);
+                group=w.Bucket;Append(Quota(w,clocks),7);
+            }
+        }
+        if(p.Error is {} error)
+        {
+            Append(Text(ErrorText(error)+(u!=null ? T(" · 上次数据"," · Cached") : ""),12,Warn,false,true),6);
+            if(error is Problem.SignedOut or Problem.Key)
+            {
+                signIn=ActionButton(T("浏览器登录","Sign in via browser"),()=>_=SignIn(p),T("登录 ChatGPT","Sign in to ChatGPT"),true,!busy);
+                Append(signIn,6);
+            }
+        }
+        else if(u==null) Append(Text(data.Pause && !probing ? T("已暂停，按 Ctrl+R 读取额度","Paused. Press Ctrl+R to check quotas.") : T("正在读取额度…","Reading quotas…"),12,Muted),6);
+        else
+        {
+            var stamp=Text(T("上次更新 ","Last update ")+u.Fetched.ToLocalTime().ToString("MM/dd HH:mm"),12,Warn);
+            void UpdateStamp(DateTimeOffset now) => stamp.Visibility=now-u.Fetched>TimeSpan.FromMinutes(30) ? Visibility.Visible : Visibility.Collapsed;
+            UpdateStamp(Now);clocks.Add(UpdateStamp);Append(stamp,4);
+        }
+    }
+
+    private Grid Quota(WindowLimit w,List<Action<DateTimeOffset>> clocks)
     {
         Brush tone=w.Left<=5 ? (dark?Paint(0xFF8F87):Paint(0xC53835)) : w.Left<=20 ? Warn : (dark?Paint(0x41CEAA):Paint(0x13AB89));
         var row=new Grid();
@@ -298,9 +363,9 @@ internal sealed partial class Panel
             left.Text=w.Remaining(now,English);
             reset.Text=pending ? "—" : w.Countdown(now,English);
         }
-        UpdateQuota(Now);timeLabels.Add(UpdateQuota);
+        UpdateQuota(Now);clocks.Add(UpdateQuota);
         reset.ToolTip=w.Reset?.ToLocalTime().ToString("f") ?? T("未提供重置时间","Reset time unavailable");
-        Grid.SetColumn(reset,3);row.Children.Add(reset);Add(row,7);
+        Grid.SetColumn(reset,3);row.Children.Add(reset);return row;
     }
 
     private Quote? Cached(int index) => data.Market?.Quotes.GetValueOrDefault(Radar.Plans[index]);
@@ -318,29 +383,54 @@ internal sealed partial class Panel
         return label;
     }
 
+    private readonly List<(Button Button,TextBlock Name)> pinChoices=[];
+    private TextBlock? lowLabel;
+    private void UpdatePin(int index)
+    {
+        var (choice,name)=pinChoices[index];
+        bool pinned=index==data.Pin;
+        name.Text=(pinned ? "✓  " : "")+Radar.Name(index,English);
+        name.Foreground=pinned ? Accent : Ink;
+        choice.Background=ButtonFill(pinned,choice.IsMouseOver);
+        AutomationProperties.SetItemStatus(choice,pinned ? T("已置顶","Pinned") : "");
+        if (!pinned || lowLabel==null) return;
+        var history=data.History.GetValueOrDefault(Radar.Plans[index]);
+        string low=history==null ? T("暂无记录","No history") : $"¥{history.Low:0.00}";
+        lowLabel.Text=Radar.Name(index,English)+T(" · 本机最低 "," · Local low ")+low;
+    }
+
     private void Comparison()
     {
+        lowLabel=Text("",12,Muted);
         for(int i=0;i<Radar.Plans.Length;i++)
         {
             int index=i;
-            var q=Cached(i); bool pinned=data.Pin==i;
-            string label=(pinned ? "✓  " : "")+Radar.Name(i,English);
-            var title=Row(Text(label,14,pinned ? Accent : Ink,true),Text(Price(q),15,Ink,true));
+            var q=Cached(i);
+            var name=Text("",14,Ink,true);
+            var title=Row(name,Text(Price(q),15,Ink,true));
             string stock=q==null ? "" : q.Count+T(" 条有货报价"," in stock");
             if(q?.Warranty is decimal w) stock+=T(" · 质保 "," · Warranty ")+$"¥{w:0.00}";
             var caption=Row(Text(stock,11.5,Muted),PriceStamp(q,11.5));caption.Margin=new Thickness(0,5,0,0);
-            var choice=ActionButton(Stack(title,caption),()=>Pin(index),T("置顶 ","Pin ")+Radar.Name(i,English)+$"  Ctrl+{i+1}",pinned);
+            var choice=ActionButton(Stack(title,caption),()=>Pin(index),T("置顶 ","Pin ")+Radar.Name(i,English)+$"  Ctrl+{i+1}",plan:index);
+            pinChoices.Add((choice,name));
+            UpdatePin(index);
             var link=Glyph("\uE8A7",T("在 PriceAI 查看渠道","View offers on PriceAI"),()=>Link("https://priceai.cc/products/"+Radar.Plans[index]),!demo);
             Add(Row(choice,link),4);
         }
         Add(Divider());
         Toggle(T("置顶套餐新低提醒","Notify on new local low"),data.Alerts,v=>data.Alerts=v);
-        var history=data.History.GetValueOrDefault(Radar.Plans[data.Pin]);
-        if(history!=null) Add(Text(Radar.Name(data.Pin,English)+T(" · 本机最低 "," · Local low ")+$"¥{history.Low:0.00}",12,Muted),4);
+        Add(lowLabel,4);
         Add(Row(Text(T("第三方报价，非官方售价","Third-party offers"),12,Muted),ActionButton("PriceAI ↗",()=>Link("https://priceai.cc/channels"),"PriceAI",false,!demo)),6);
     }
 
-    private void Pin(int index) { if (index==data.Pin) return; data.Pin=index;Save();Render(); }
+    private void Pin(int index)
+    {
+        if (index==data.Pin || page!=Page.Prices) return;
+        var previous=data.Pin;
+        data.Pin=index;
+        UpdatePin(previous);UpdatePin(index);
+        if (!demo) { pinSave.Changed(Now);Schedule(); }
+    }
     private void Toggle(string title,bool value,Action<bool> apply)
     {
         var button=ActionButton(Row(Text(title),Text(value ? T("开","On") : T("关","Off"),12,value?Accent:Muted,true)),()=> { apply(!value);Save();Render();Schedule(); },title);
