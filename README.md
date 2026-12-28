@@ -8,8 +8,8 @@
 | 你的电脑 | 下载 | 版本 |
 | :--- | :--- | :--- |
 | Mac · Apple 芯片，macOS 27 或更新版本 | **[下载 DMG](https://github.com/imchenhua/QuotaBar/releases/latest/download/QuotaBar-arm64.dmg)** | 稳定版 |
-| Windows · Intel 或 AMD（大多数电脑） | **[下载 x64 ZIP](https://github.com/imchenhua/QuotaBar/releases/download/windows-v2.7.0-preview.2/QuotaBar-Windows-x64-Preview2.zip)** | Preview 2 |
-| Windows · 骁龙等 ARM 电脑 | **[下载 ARM64 ZIP](https://github.com/imchenhua/QuotaBar/releases/download/windows-v2.7.0-preview.2/QuotaBar-Windows-ARM64-Preview2.zip)** | Preview 2 |
+| Windows · Intel 或 AMD（大多数电脑） | **[下载 x64 ZIP](https://github.com/imchenhua/QuotaBar/releases/download/windows-v2.7.0-preview.3/QuotaBar-Windows-x64-Preview3.zip)** | Preview 3 |
+| Windows · 骁龙等 ARM 电脑 | **[下载 ARM64 ZIP](https://github.com/imchenhua/QuotaBar/releases/download/windows-v2.7.0-preview.3/QuotaBar-Windows-ARM64-Preview3.zip)** | Preview 3 |
 
 **不知道选哪个 Windows 版本？** 按 `Win+I`，在 **系统 → 系统信息（关于）** 中查看「系统类型」。显示 x64 选 x64，显示 ARM 选 ARM64。
 
@@ -79,7 +79,7 @@ Windows 版尚未数字签名，Mac 版尚未通过 Apple 公证。请核对下�
 <summary><strong>怎么更新？</strong></summary>
 
 - **Mac**：在「设置 → 检查更新」升级，Sparkle 会验证更新源和 ZIP 签名。DMG 安装器会备份原应用，安装至 `~/Applications/QuotaBar.app`。从 2.6 升级请注意：2.7 起不再提供 Claude 功能，不主动删除旧账号资料。
-- **Windows**：先在托盘菜单退出旧版，再解压并启动新版。请使用上表或 [Windows 预览版发布页](https://github.com/imchenhua/QuotaBar/releases/tag/windows-v2.7.0-preview.2) 的安装包。GitHub 标记为 Latest 的是 Mac 稳定版。Windows 预览版尚未完成实机验收。
+- **Windows**：先在托盘菜单退出旧版，再解压并启动新版。请使用上表或 [Windows 预览版发布页](https://github.com/imchenhua/QuotaBar/releases/tag/windows-v2.7.0-preview.3) 的安装包。GitHub 标记为 Latest 的是 Mac 稳定版。Windows 预览版尚未完成实机验收。
 
 </details>
 

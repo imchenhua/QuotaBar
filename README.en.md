@@ -8,8 +8,8 @@
 | Your computer | Download | Channel |
 | :--- | :--- | :--- |
 | Mac · Apple silicon, macOS 27 or later | **[Download DMG](https://github.com/imchenhua/QuotaBar/releases/latest/download/QuotaBar-arm64.dmg)** | Stable |
-| Windows · Intel or AMD (most PCs) | **[Download x64 ZIP](https://github.com/imchenhua/QuotaBar/releases/download/windows-v2.7.0-preview.2/QuotaBar-Windows-x64-Preview2.zip)** | Preview 2 |
-| Windows · Snapdragon or other Arm processor | **[Download ARM64 ZIP](https://github.com/imchenhua/QuotaBar/releases/download/windows-v2.7.0-preview.2/QuotaBar-Windows-ARM64-Preview2.zip)** | Preview 2 |
+| Windows · Intel or AMD (most PCs) | **[Download x64 ZIP](https://github.com/imchenhua/QuotaBar/releases/download/windows-v2.7.0-preview.3/QuotaBar-Windows-x64-Preview3.zip)** | Preview 3 |
+| Windows · Snapdragon or other Arm processor | **[Download ARM64 ZIP](https://github.com/imchenhua/QuotaBar/releases/download/windows-v2.7.0-preview.3/QuotaBar-Windows-ARM64-Preview3.zip)** | Preview 3 |
 
 Not sure which Windows build to pick? Check **Settings → System → About → System type** for **x64** or **ARM**. The Windows preview is unsigned and the Mac app is not notarized by Apple. Verify your download source.
 
@@ -77,7 +77,7 @@ Account settings and caches stay on your device. Quota checks use Codex CLI with
 <summary><strong>How do I update?</strong></summary>
 
 - **Mac:** Choose **Settings → Check for Updates**. Sparkle verifies the signed feed and update archive. The DMG installer backs up an existing app before replacing `~/Applications/QuotaBar.app`. Since 2.7, Claude features are no longer available. Upgrading does not remove old account data.
-- **Windows:** Quit the old app from the tray, then extract and run the new build. Use the table above or the [Windows preview release](https://github.com/imchenhua/QuotaBar/releases/tag/windows-v2.7.0-preview.2). GitHub’s Latest label points to the stable Mac release. Native Windows testing is still pending.
+- **Windows:** Quit the old app from the tray, then extract and run the new build. Use the table above or the [Windows preview release](https://github.com/imchenhua/QuotaBar/releases/tag/windows-v2.7.0-preview.3). GitHub’s Latest label points to the stable Mac release. Native Windows testing is still pending.
 
 </details>
 
