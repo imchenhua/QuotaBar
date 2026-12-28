@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <Nullable>enable</Nullable>
+    <Version>2.7.0-preview.2</Version>
+    <Product>QuotaBar</Product>
+    <AssemblyName>QuotaBar</AssemblyName>
+    <ApplicationIcon>$(BaseIntermediateOutputPath)QuotaBar.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="tests/**" />
+  </ItemGroup>
+  <UsingTask TaskName="PackBrandIcon" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Source ParameterType="System.String" Required="true"/>
+      <Output ParameterType="System.String" Required="true"/>
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Using Namespace="System.Collections.Generic" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        // 直接封装原图标中已有的 PNG 图层，不重采样。
+        var sizes = new Dictionary<string,int>{{"ic11",32},{"ic12",64},{"ic07",128},{"ic08",256}};
+        var layers = new SortedDictionary<int,byte[]>();
+        using (var r = new BinaryReader(File.OpenRead(Source))) {
+          r.BaseStream.Position = 8;
+          while (r.BaseStream.Position < r.BaseStream.Length) {
+            string kind = Encoding.ASCII.GetString(r.ReadBytes(4));
+            int len = System.Net.IPAddress.NetworkToHostOrder(r.ReadInt32()) - 8;
+            var bytes = r.ReadBytes(len);
+            if (sizes.ContainsKey(kind)) layers.Add(sizes[kind],bytes);
+          }
+        }
+        if (layers.Count != sizes.Count) throw new InvalidDataException();
+        using (var w = new BinaryWriter(File.Create(Output))) {
+          w.Write((short)0); w.Write((short)1); w.Write((short)layers.Count);
+          int offset = 6 + layers.Count * 16;
+          foreach (var layer in layers) {
+            w.Write((byte)(layer.Key % 256)); w.Write((byte)(layer.Key % 256)); w.Write((short)0);
+            w.Write((short)1); w.Write((short)32); w.Write(layer.Value.Length); w.Write(offset);
+            offset += layer.Value.Length;
+          }
+          foreach (var layer in layers) w.Write(layer.Value);
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="BrandIcon" BeforeTargets="CoreCompile" Inputs="../QuotaBar.icns;$(MSBuildProjectFullPath)" Outputs="$(ApplicationIcon)">
+    <PackBrandIcon Source="../QuotaBar.icns" Output="$(ApplicationIcon)" />
+  </Target>
+</Project>
