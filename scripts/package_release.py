@@ -28,9 +28,8 @@ def main():
     public_key = run('swift', ROOT / 'scripts/update_keys.swift').stdout.strip()
     assert public_key == info['SUPublicEDKey'], 'Signing key does not match app public key.'
     run('codesign', '--verify', '--deep', '--strict', APP)
-    manifest = json.loads((ROOT / 'support/credential-agent-v1.json').read_text())
-    assert hashlib.sha256((ROOT / 'CredentialAgent/main.swift').read_bytes()).hexdigest() == manifest['sourceSHA256']
-    assert hashlib.sha256((APP / 'Contents/Resources/credential-agent-v1').read_bytes()).hexdigest() == manifest['binarySHA256']
+    resources = APP / 'Contents/Resources'
+    assert not list(resources.glob('credential-agent*')) and not list(resources.glob('live-credential-bridge*'))
     output = ROOT / 'dist' / f'v{version}'
     output.mkdir(parents=True, exist_ok=False)
     archive = output / f'QuotaBar-{version}-arm64.zip'

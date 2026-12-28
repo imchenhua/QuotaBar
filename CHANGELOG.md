@@ -1,4 +1,25 @@
-# QuotaBar 2.6.6
+# QuotaBar 2.7.0
+
+**升级提示：** 本版专注 GPT / Codex，不再提供 Claude 功能。升级不会主动清除旧账号资料。
+
+- 多账号面板改为显示剩余额度，悬停查看重置时间，按实际窗口到点复核。
+- 在额度行切换 Codex 默认账号，或从终端菜单启动独立会话。切换需要两个同卷的私有文件登录，已打开的客户端可能需要重启；独立 OAuth、钥匙串和 API Key 不跟随切换。
+- 新增 [PriceAI](https://priceai.cc/channels) 订阅比价、套餐置顶和可选的本机新低提醒。显示第三方报价，不是官方售价。比价默认开启，可在设置中关闭。
+- 优化面板首次布局、长列表和后台刷新；电池供电时可降低刷新频率。
+
+**安装：** Apple Silicon、macOS 27+，需要 Codex CLI 和 ChatGPT 订阅登录。下载 `QuotaBar-arm64.dmg`，双击 **Install QuotaBar**。旧版可在设置中检查更新。更新源与 ZIP 均已签名，应用尚未经过 Apple 公证。
+
+---
+
+**Upgrade notice:** This release focuses on GPT / Codex and removes Claude features. Existing account data is not deleted.
+
+- View remaining quota and reset times, switch the default Codex account or start an isolated CLI session. Switching requires two private file-based sign-ins on one volume. Running clients may need to restart. Independent OAuth, keychain and API key sign-ins are unaffected.
+- Pin a plan and optionally receive new local low alerts. PriceAI shows third-party offers, not official prices. Disable price checks in Settings if preferred.
+- Improved panel layout, large account lists and power-aware refresh scheduling.
+
+**Install:** Download `QuotaBar-arm64.dmg` or check for updates in Settings. Requires Apple Silicon, macOS 27+ and Codex CLI with a ChatGPT subscription. The feed and ZIP are signed; the app is not Apple-notarized.
+
+## QuotaBar 2.6.6
 
 - 修复关闭「添加 Claude 账号」窗口后几秒内应用崩溃退出的问题（窗口被重复释放）；独立面板窗口同样修复。
 - 身份核验失败时区分原因：网络／代理不可用、凭据失效（401/403）、账号不匹配、服务端临时错误；不再一律提示「请重新登录」。

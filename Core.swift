@@ -28,8 +28,15 @@ let logFormatter: ISO8601DateFormatter = {
     return f
 }()
 
+let quotaFileQueue = DispatchQueue(label: "dev.rebon.quotabar.files", qos: .utility)
+
 func log(_ message: String) {
-    let line = "\(logFormatter.string(from: Date())) \(message)\n"
+    let date = Date()
+    quotaFileQueue.async { appendLog(message, date: date) }
+}
+
+private func appendLog(_ message: String, date: Date) {
+    let line = "\(logFormatter.string(from: date)) \(message)\n"
     guard let data = line.data(using: .utf8) else { return }
     if let handle = try? FileHandle(forWritingTo: logURL) {
         handle.seekToEndOfFile()
@@ -51,6 +58,7 @@ func rotateLogIfNeeded() {
     try? fm.moveItem(at: logURL, to: old)
 }
 
+#if !CODEX_ONLY
 // MARK: - 数据模型
 
 struct Account: Codable, Identifiable {
@@ -246,22 +254,25 @@ struct UsageWindow: Codable {
     var resetsAt: Date?
 }
 
-func resetCountdown(_ reset: Date?, now: Date) -> String {
+#endif
+
+func resetCountdown(_ reset: Date?, now: Date, chinese: Bool = false) -> String {
     guard let reset else { return "—" }
     let remaining = reset.timeIntervalSince(now)
     guard remaining > 0 else { return "待刷新" }
-    guard remaining >= 60 else { return "<1m" }
+    guard remaining >= 60 else { return chinese ? "<1分" : "<1m" }
     let minutes = Int(ceil(remaining / 60))
     let days = minutes / 1440
     let hours = (minutes % 1440) / 60
     let mins = minutes % 60
     var parts: [String] = []
-    if days > 0 { parts.append("\(days)d") }
-    if hours > 0 { parts.append("\(hours)h") }
-    if mins > 0 { parts.append("\(mins)m") }
+    if days > 0 { parts.append(String(days) + (chinese ? "天" : "d")) }
+    if hours > 0 { parts.append(String(hours) + (chinese ? "时" : "h")) }
+    if mins > 0 { parts.append(String(mins) + (chinese ? "分" : "m")) }
     return parts.joined()
 }
 
+#if !CODEX_ONLY
 struct Snapshot: Codable {
     var fiveHour: UsageWindow?
     var sevenDay: UsageWindow?
@@ -323,6 +334,8 @@ struct AccountsFile: Codable {
     var accounts: [Account]
 }
 
+#endif
+
 enum Paths {
     static var configDir: URL {
         if let path = ProcessInfo.processInfo.environment["QUOTABAR_PROFILE_DIR"], path.hasPrefix("/") {
@@ -331,6 +344,19 @@ enum Paths {
         return FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".config/quotabar", isDirectory: true)
     }
+}
+
+func privateWrite(_ data: Data, to url: URL) throws {
+    let directory = url.deletingLastPathComponent()
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                            attributes: [.posixPermissions: 0o700])
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+    try data.write(to: url, options: [.atomic])
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+}
+
+#if !CODEX_ONLY
+extension Paths {
     static var accountsFile: URL { configDir.appendingPathComponent("accounts.json") }
     static var snapshotFile: URL { configDir.appendingPathComponent("last-good.json") }
 
@@ -446,3 +472,4 @@ func expiresAt(of payload: String) -> Date? {
     guard let ms = oauthDictionary(payload)?["expiresAt"] as? Double else { return nil }
     return Date(timeIntervalSince1970: ms / 1000)
 }
+#endif

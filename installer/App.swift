@@ -53,7 +53,7 @@ struct InstallerView: View {
                 Image(nsImage: icon).resizable().frame(width: 88, height: 88)
             }
             Text("QuotaBar").font(.system(size: 28, weight: .semibold))
-            Text(L("Claude 与 GPT 额度，一眼看清。"))
+            Text(L("GPT 额度，一眼看清。"))
                 .foregroundStyle(.secondary)
             Text(L(model.message)).font(.callout)
                 .multilineTextAlignment(.center).frame(height: 45)

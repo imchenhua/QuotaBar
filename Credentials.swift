@@ -135,17 +135,6 @@ enum CredentialStore {
     }
 }
 
-func privateWrite(_ data: Data, to url: URL) throws {
-    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                            withIntermediateDirectories: true,
-                                            attributes: [.posixPermissions: 0o700])
-    // 目录只允许当前用户访问，原子写入后固定文件权限。
-    try FileManager.default.setAttributes([.posixPermissions: 0o700],
-                                          ofItemAtPath: url.deletingLastPathComponent().path)
-    try data.write(to: url, options: [.atomic])
-    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-}
-
 // The GUI never accesses Keychain or launches the system `security` tool.
 // CredentialAgent is a separate, pinned binary retained across GUI updates.
 struct AgentReply: Decodable {

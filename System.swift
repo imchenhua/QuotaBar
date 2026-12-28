@@ -6,6 +6,9 @@
 import AppKit
 import Foundation
 
+import IOKit.ps
+
+#if !CODEX_ONLY
 enum IDERestart {
     @MainActor static var rebonIsRunning: Bool {
         NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.rebon.code" }
@@ -67,22 +70,13 @@ enum IDERestart {
     }
 }
 
-// MARK: - 电源状态
+#endif
 
 enum Power {
-    /// 是否在用电池。macOS 没给纯净的 Swift API，读 pmset 是成本最低的做法。
     static func onBattery() -> Bool {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        process.arguments = ["-g", "batt"]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return false }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        let text = String(decoding: data, as: UTF8.self)
-        return text.contains("Battery Power")
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let source = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() else { return false }
+        return source as String == kIOPSBatteryPowerValue
     }
 
     static func lowPowerMode() -> Bool {

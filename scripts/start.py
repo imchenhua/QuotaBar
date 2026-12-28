@@ -2,10 +2,7 @@ from pathlib import Path
 import json,os,plistlib,subprocess
 home=Path.home();root=Path(__file__).resolve().parents[1]
 app=home/'Applications/QuotaBar.app/Contents/MacOS/QuotaBar'
-probe=subprocess.run([str(app),'--credential-check'],capture_output=True,text=True,timeout=10,check=True)
-check=json.loads(probe.stdout)
-if not check['agentVerified'] or not check['vaultAccessible']:
-    raise SystemExit('Credential readiness check failed; auto-start was not enabled.')
+subprocess.run(['codesign','--verify','--deep','--strict',str(app.parents[2])],check=True)
 agent=home/'Library/LaunchAgents/dev.rebon.quotabar.plist'
 label=f'gui/{os.getuid()}/dev.rebon.quotabar'
 loaded=subprocess.run(['launchctl','print',label],capture_output=True)

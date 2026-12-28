@@ -23,7 +23,7 @@ def main():
     resources = contents / 'Resources'
     resources.mkdir()
     run('ditto', source, resources / 'QuotaBar.app')
-    run('ditto', ROOT / 'Localization', resources / 'Localization')
+    run('ditto', source / 'Contents/Resources/Localization', resources / 'Localization')
     run('cp', ROOT / 'QuotaBar.icns', resources / 'AppIcon.icns')
     installer_info = {
         'CFBundleIdentifier': 'dev.rebon.quotabar.installer', 'CFBundleName': 'Install QuotaBar',

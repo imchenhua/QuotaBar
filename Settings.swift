@@ -3,6 +3,7 @@
 import Foundation
 import SwiftUI
 
+#if !CODEX_ONLY
 enum MenuBarStyle: String, CaseIterable, Identifiable {
     case minimal, standard, detailed
     var id: String { rawValue }
@@ -33,6 +34,8 @@ enum ChartStyle: String, CaseIterable, Identifiable {
     }
 }
 
+#endif
+
 @MainActor
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
@@ -43,15 +46,15 @@ final class AppSettings: ObservableObject {
         didSet { save(language.rawValue, "appLanguage") }
     }
 
+    @Published var paused: Bool {
+        didSet { save(paused, "paused") }
+    }
+    #if !CODEX_ONLY
     @Published var menuBarStyle: MenuBarStyle {
         didSet { save(menuBarStyle.rawValue, "menuBarStyle") }
     }
     @Published var showIcon: Bool {
         didSet { save(showIcon, "showIcon") }
-    }
-    /// 关掉后台轮询，只保留手动刷新。
-    @Published var paused: Bool {
-        didSet { save(paused, "paused") }
     }
     @Published var notifyEnabled: Bool {
         didSet { save(notifyEnabled, "notifyEnabled") }
@@ -80,6 +83,7 @@ final class AppSettings: ObservableObject {
     @Published var chartGranularity: ChartGranularity {
         didSet { save(chartGranularity.rawValue, "chartGranularity") }
     }
+    #endif
     /// 电池供电或低电量模式下把轮询间隔拉长。
     @Published var adaptiveRefresh: Bool {
         didSet { save(adaptiveRefresh, "adaptiveRefresh") }
@@ -88,9 +92,10 @@ final class AppSettings: ObservableObject {
     private init() {
         let d = UserDefaults.standard
         language = .current
+        paused = d.bool(forKey: "paused")
+        #if !CODEX_ONLY
         menuBarStyle = MenuBarStyle(rawValue: d.string(forKey: "menuBarStyle") ?? "") ?? .standard
         showIcon = d.object(forKey: "showIcon") as? Bool ?? true
-        paused = d.bool(forKey: "paused")
         notifyEnabled = d.bool(forKey: "notifyEnabled")
         notifyOnSwitch = d.object(forKey: "notifyOnSwitch") as? Bool ?? true
         thresholdFive = d.object(forKey: "thresholdFive") as? Int ?? 85
@@ -100,6 +105,7 @@ final class AppSettings: ObservableObject {
         showTokenChart = d.object(forKey: "showTokenChart") as? Bool ?? true
         chartStyle = ChartStyle(rawValue: d.string(forKey: "chartStyle") ?? "") ?? .wave
         chartGranularity = ChartGranularity(rawValue: d.string(forKey: "chartGranularity") ?? "") ?? .day
+        #endif
         adaptiveRefresh = d.object(forKey: "adaptiveRefresh") as? Bool ?? true
     }
 

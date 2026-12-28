@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 
 struct CodexQuotaWindow: Codable, Identifiable {
@@ -14,6 +15,12 @@ struct CodexQuotaSnapshot: Codable {
     let plan: String?
     let windows: [CodexQuotaWindow]
     let fetchedAt: Date
+
+    func refreshDeadline(regular: Date, lastAttempt: Date) -> Date {
+        // 仅提前复核接口明确给出的下一次重置，不反复追赶已经过去的窗口。
+        guard let reset = windows.compactMap(\.resetsAt).filter({ $0 > fetchedAt }).min() else { return regular }
+        return min(regular, max(lastAttempt.addingTimeInterval(10), reset.addingTimeInterval(2)))
+    }
 }
 
 struct CodexAccount: Decodable, Equatable {
@@ -107,7 +114,24 @@ enum CodexQuotaProbe {
             .first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
+    static var defaultHome: URL {
+        if let path = ProcessInfo.processInfo.environment["CODEX_HOME"], path.hasPrefix("/") {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex", isDirectory: true)
+    }
+
+    static func identity(executable: URL?, home: URL) throws -> CodexAccount {
+        try query(executable: executable, timeout: 8, home: home, includeLimits: false).account
+    }
+
     static func read(executable: URL? = executable, timeout: TimeInterval = 40, home: URL? = nil) throws -> CodexQuotaSnapshot {
+        let result = try query(executable: executable, timeout: timeout, home: home, includeLimits: true)
+        guard let limits = result.limits else { throw CodexQuotaError.noWindows }
+        return try limits.snapshot(account: result.account, now: Date())
+    }
+
+    private static func query(executable: URL?, timeout: TimeInterval, home: URL?, includeLimits: Bool) throws -> (account: CodexAccount, limits: CodexLimitsResponse?) {
         guard let executable else { throw CodexQuotaError.cliMissing }
         let process = Process()
         process.executableURL = executable
@@ -118,6 +142,7 @@ enum CodexQuotaProbe {
             environment["CODEX_HOME"] = home.path
             environment.removeValue(forKey: "OPENAI_API_KEY")
             environment.removeValue(forKey: "CODEX_API_KEY")
+            environment.removeValue(forKey: "CODEX_ACCESS_TOKEN")
             process.environment = environment
         }
         let input = Pipe(), output = Pipe()
@@ -184,11 +209,12 @@ enum CodexQuotaProbe {
         _ = try reply(1)
         try send(["method": "initialized", "params": [:]])
         let before = try account(2)
+        if !includeLimits { return (before, nil) }
         try send(["id": 3, "method": "account/rateLimits/read"])
         let limits = try JSONDecoder().decode(CodexLimitsResponse.self, from: reply(3))
         let after = try account(4)
         guard before == after else { throw CodexQuotaError.identityChanged }
-        return try limits.snapshot(account: after, now: Date())
+        return (after, limits)
     }
 }
 
@@ -204,7 +230,9 @@ final class CodexQuotaStore: ObservableObject, Identifiable {
     private var nextEligible: Date?
     private var rateLimitedUntil: Date?
     private var failures = 0
-    private var loop: Task<Void, Never>?
+    private var scheduleObservers = Set<AnyCancellable>()
+    private var pendingRefresh: Task<Void, Never>?
+    private var clearRetry: Task<Void, Never>?
     private let cacheURL: URL
     private let isPreview: Bool
     let id: String
@@ -237,12 +265,64 @@ final class CodexQuotaStore: ObservableObject, Identifiable {
     }
 
     func start() {
-        guard loop == nil, !isPreview else { return }
-        loop = Task { [weak self] in
-            while !Task.isCancelled {
-                await self?.refresh()
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
+        guard scheduleObservers.isEmpty, !isPreview else { return }
+        AppSettings.shared.$paused.removeDuplicates().dropFirst().sink { [weak self] paused in
+            self?.schedule(paused: paused)
+        }.store(in: &scheduleObservers)
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+            .merge(with: NotificationCenter.default.publisher(for: .NSSystemClockDidChange))
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.schedule() }
+            .store(in: &scheduleObservers)
+        schedule()
+    }
+
+    private var automaticGate: Date {
+        let regular = nextEligible ?? .distantPast
+        guard error == nil, let snapshot, let lastAttempt else { return regular }
+        return snapshot.refreshDeadline(regular: regular, lastAttempt: lastAttempt)
+    }
+
+    private var switching = false
+
+    func setSwitching(_ active: Bool) {
+        switching = active
+        clearRetry?.cancel()
+        message = nil
+        schedule()
+    }
+
+    func exchangeUsage(with other: CodexQuotaStore) {
+        swap(&snapshot, &other.snapshot)
+        swap(&error, &other.error)
+        swap(&lastAttempt, &other.lastAttempt)
+        swap(&nextEligible, &other.nextEligible)
+        swap(&rateLimitedUntil, &other.rateLimitedUntil)
+        swap(&failures, &other.failures)
+        save()
+        other.save()
+    }
+
+    func invalidateIdentity() {
+        snapshot = nil
+        error = CodexQuotaError.identityChanged.message
+        nextEligible = max(rateLimitedUntil ?? .distantPast, Date().addingTimeInterval(10))
+        save()
+    }
+
+    private func schedule(paused: Bool? = nil) {
+        pendingRefresh?.cancel()
+        pendingRefresh = nil
+        guard !scheduleObservers.isEmpty, !switching, !refreshing, !(paused ?? AppSettings.shared.paused) else { return }
+        let delay = automaticGate.timeIntervalSinceNow
+        pendingRefresh = Task { [weak self] in
+            if delay > 0 {
+                do { try await Task.sleep(for: .seconds(delay), tolerance: .seconds(1)) }
+                catch { return }
             }
+            guard !Task.isCancelled, let self else { return }
+            self.pendingRefresh = nil
+            await self.refresh()
         }
     }
 
@@ -251,26 +331,41 @@ final class CodexQuotaStore: ObservableObject, Identifiable {
         Task { await refresh(manual: true) }
     }
 
-    func stop() { loop?.cancel(); loop = nil }
+    func stop() {
+        scheduleObservers.removeAll()
+        pendingRefresh?.cancel()
+        pendingRefresh = nil
+        clearRetry?.cancel()
+    }
 
     func refresh(manual: Bool = false) async {
-        guard !refreshing, !isPreview else { return }
+        guard !switching, !refreshing, !isPreview else { return }
         let now = Date()
         if !manual && AppSettings.shared.paused { return }
         let gate = manual ? max(rateLimitedUntil ?? .distantPast,
                                lastAttempt?.addingTimeInterval(10) ?? .distantPast)
-                          : nextEligible ?? .distantPast
+                          : automaticGate
         if gate > now {
+            if !manual { schedule() }
             if manual {
                 let seconds = max(1, Int(ceil(gate.timeIntervalSince(now))))
                 message = "约\(seconds < 60 ? "\(seconds)秒" : "\(Int(ceil(Double(seconds) / 60)))分钟")后可重试"
+                clearRetry?.cancel()
+                clearRetry = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(min(3, seconds)))
+                    guard !Task.isCancelled else { return }
+                    self?.message = nil
+                }
             }
             return
         }
+        pendingRefresh?.cancel()
+        pendingRefresh = nil
+        clearRetry?.cancel()
         refreshing = true
         lastAttempt = now
         message = "正在刷新 GPT 额度…"
-        defer { refreshing = false; save() }
+        defer { refreshing = false; save(); schedule() }
         do {
             let home = self.home
             let value = try await Task.detached(priority: .utility) { try CodexQuotaProbe.read(home: home) }.value
@@ -301,6 +396,9 @@ final class CodexQuotaStore: ObservableObject, Identifiable {
     private func save() {
         let cache = Cache(snapshot: snapshot, lastAttempt: lastAttempt, nextEligible: nextEligible,
                           rateLimitedUntil: rateLimitedUntil, error: error)
-        if let data = try? JSONEncoder().encode(cache) { try? privateWrite(data, to: cacheURL) }
+        let destination = cacheURL
+        quotaFileQueue.async {
+            if let data = try? JSONEncoder().encode(cache) { try? privateWrite(data, to: destination) }
+        }
     }
 }

@@ -41,6 +41,21 @@ import Foundation
             preconditionFailure("Empty limits must not become a zero quota")
         } catch CodexQuotaError.noWindows { }
 
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        func deadline(_ offsets: [Double?], normal: Double = 300) -> Double {
+            let windows = offsets.enumerated().map { index, offset in
+                CodexQuotaWindow(id: "\(index)", bucket: "Codex", label: "7天", usedPercent: 90,
+                                 resetsAt: offset.map(base.addingTimeInterval))
+            }
+            return CodexQuotaSnapshot(email: "test", plan: nil, windows: windows, fetchedAt: base)
+                .refreshDeadline(regular: base.addingTimeInterval(normal), lastAttempt: base).timeIntervalSince(base)
+        }
+        check(deadline([nil, -5, 0]) == 300, "未知和已过期窗口不触发重复刷新")
+        check(deadline([200, 40, 40]) == 42, "多窗口按最早重置时间复核一次")
+        check(deadline([1]) == 10, "提前刷新仍遵循最短间隔")
+        check(deadline([299, 600]) == 300, "不延迟常规刷新")
+        check(deadline([600], normal: 900) == 602, "电池模式不遗漏已知重置")
+        print("通过：多窗口重置复核、最短间隔、过期保护及电池模式")
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("quotabar-codex-tests-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }

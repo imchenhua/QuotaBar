@@ -78,16 +78,11 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
         installation?.cancel()
         installation = Task { @MainActor in
             while !Task.isCancelled {
-                let store = QuotaStore.shared
-                if !store.refreshBusy && !store.switching && !store.verifying &&
-                   !LoginController.shared.isPresenting && !CodexAccounts.shared.signingIn &&
-                   !CodexAccounts.shared.refreshing {
+                let accounts = CodexAccounts.shared
+                if !accounts.busy {
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
                     if Task.isCancelled { return }
-                    // Recheck after the idle grace period.
-                    if !store.refreshBusy && !store.switching && !store.verifying &&
-                       !LoginController.shared.isPresenting && !CodexAccounts.shared.signingIn &&
-                       !CodexAccounts.shared.refreshing {
+                    if !accounts.busy {
                         immediateInstallHandler()
                         return
                     }

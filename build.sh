@@ -1,22 +1,24 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-mkdir -p build/QuotaBar.app/Contents/MacOS build/QuotaBar.app/Contents/Resources
-# Drop the retired purple icon left by pre-Mint builds; it confuses the macOS icon cache.
-rm -f build/QuotaBar.app/Contents/Resources/QuotaBar.icns
+mkdir -p build
 python3 scripts/fetch_sparkle.py
-mkdir -p build/QuotaBar.app/Contents/Frameworks
-ditto vendor/Sparkle-2.10.1/Sparkle.framework build/QuotaBar.app/Contents/Frameworks/Sparkle.framework
-# Keep the credential identity stable. Never silently rebuild or replace an existing agent.
-python3 scripts/build_agent.py
-python3 scripts/build_live_bridge.py
-swiftc -O -parse-as-library -F vendor/Sparkle-2.10.1 -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks App.swift AppUpdater.swift MenuBarLogo.swift CodexUsage.swift CodexAccounts.swift Localization.swift Core.swift Credentials.swift API.swift ClaudeBarData.swift Login.swift Notify.swift Settings.swift Store.swift System.swift TokenStats.swift Views.swift build/AgentIdentity.swift -o build/QuotaBar.app/Contents/MacOS/QuotaBar
-cp QuotaBar.icns build/QuotaBar.app/Contents/Resources/QuotaBar-Mint.icns
-cp support/Sparkle-LICENSE build/QuotaBar.app/Contents/Resources/Sparkle-LICENSE
-ditto Localization build/QuotaBar.app/Contents/Resources/Localization
-cp Info.plist build/QuotaBar.app/Contents/Info.plist
-cp -f build/credential-agent-v1 build/credential-agent-v1.json build/QuotaBar.app/Contents/Resources/
-cp -f build/live-credential-bridge build/live-credential-bridge.json build/QuotaBar.app/Contents/Resources/
-chmod 500 build/QuotaBar.app/Contents/Resources/credential-agent-v1
-codesign --force --sign - --identifier dev.rebon.quotabar build/QuotaBar.app
-codesign --verify --deep --strict build/QuotaBar.app
+# 从干净目录组装，避免旧版凭据助手残留在应用包中。
+app=$(mktemp -d build/quotabar.XXXXXX)/QuotaBar.app
+contents="$app/Contents"
+mkdir -p "$contents/MacOS" "$contents/Resources/Localization" "$contents/Frameworks"
+ditto vendor/Sparkle-2.10.1/Sparkle.framework "$contents/Frameworks/Sparkle.framework"
+swiftc -O -D CODEX_ONLY -parse-as-library -F vendor/Sparkle-2.10.1 -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks App.swift AppUpdater.swift MenuBarLogo.swift CodexUsage.swift CodexAccounts.swift CLISessions.swift Localization.swift Core.swift Settings.swift System.swift Views.swift PriceRadar.swift preview/Channels.swift preview/ChannelViews.swift -o "$contents/MacOS/QuotaBar"
+cp QuotaBar.icns "$contents/Resources/QuotaBar-Mint.icns"
+cp support/Sparkle-LICENSE "$contents/Resources/Sparkle-LICENSE"
+python3 -c '
+import json, pathlib, sys
+catalog = json.loads(pathlib.Path("Localization/en.json").read_text())
+entries = {k: v for k, v in catalog.items() if "claude" not in (k + v).lower()}
+pathlib.Path(sys.argv[1]).write_text(json.dumps(entries, ensure_ascii=False))
+' "$contents/Resources/Localization/en.json"
+cp Info.plist "$contents/Info.plist"
+codesign --force --sign - --identifier dev.rebon.quotabar "$app"
+codesign --verify --deep --strict "$app"
+if [ -d build/QuotaBar.app ]; then mv build/QuotaBar.app "${app%/*}/previous.noindex"; fi
+mv "$app" build/QuotaBar.app

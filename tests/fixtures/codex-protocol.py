@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Isolated read-only app-server fixture. Never opens a real Codex home."""
 import json
+import os
 import pathlib
 import sys
 import time
@@ -21,7 +22,14 @@ for line in sys.stdin:
         result = {"userAgent": "fixture"}
     elif method == "account/read":
         value = dict(account)
-        if scenario == "signedout":
+        if scenario == "switch":
+            home = pathlib.Path(os.environ["CODEX_HOME"]).resolve()
+            assert pathlib.Path(__file__).resolve().parent in home.parents
+            assert request["params"]["refreshToken"] is False
+            marker = (home / "auth.json").read_text()
+            assert marker in ("primary", "saved")
+            value["email"] = marker + "@example.invalid"
+        elif scenario == "signedout":
             value = None
         elif scenario == "apikey":
             value = {"type": "apiKey"}

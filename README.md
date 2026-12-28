@@ -1,37 +1,42 @@
 # QuotaBar
 
-轻量 macOS 菜单栏额度面板，集中查看 Claude 与 GPT 的账号、套餐、实际额度窗口和重置倒计时。
+在 Mac 菜单栏查看多个 Codex 账号的剩余额度和重置时间，点「切换」更换默认账号。
 
 **[下载 QuotaBar（DMG）](https://github.com/imchenhua/QuotaBar/releases/latest/download/QuotaBar-arm64.dmg)** · [查看版本更新](https://github.com/imchenhua/QuotaBar/releases) · [English](README.en.md)
 
+<p align="center">
+  <img src="assets/screenshots/01-多账号额度.png" width="46%" alt="多个账号的剩余额度和重置时间">
+  <img src="assets/screenshots/02-切换后深色模式.png" width="46%" alt="切换默认账号后的深色界面">
+</p>
+
+截图使用示例账号与额度。**从 2.6 升级请注意：** 2.7 起专注 GPT / Codex，不再提供 Claude 功能。升级不会主动清除旧账号资料。
+
 ## 安装
 
-1. 下载并打开 DMG。
-2. 双击 **Install QuotaBar**，点 **安装 QuotaBar**。应用会自动安装并打开。
-3. 点击菜单栏的 Q 图标，在设置中添加 Claude / GPT 账号。
+需要 **Apple Silicon、macOS 27 或更新版本**。先安装 [Codex CLI](https://github.com/openai/codex)，使用 ChatGPT 订阅账号登录。仅使用 API Key 时没有订阅额度窗口。
 
-无需终端命令。应用会自动检查、下载并安装后续签名版本，也可以在设置中关闭自动更新或手动检查。
+1. 下载并打开 `QuotaBar-arm64.dmg`，双击 **Install QuotaBar** → **安装 QuotaBar**。安装器会备份原应用，安装至 `~/Applications/QuotaBar.app`。
+2. 点击菜单栏的 **Q**。在「设置 → 添加 GPT 账号」中登录其他账号。新增账号采用独立登录目录，不会切走当前账号。
+3. 已安装旧版可在「设置 → 检查更新」升级。应用使用 Sparkle 验证更新源和 ZIP 签名；应用尚未经过 Apple 公证。如系统拦截，请先核对下载来源，再到「系统设置 → 隐私与安全性」查看提示。
 
-支持 **Apple Silicon、macOS 27 及以上**。当前版本尚未经过 Apple 公证；如果系统阻止打开，请到「系统设置 → 隐私与安全性」中确认允许。
+## 查看额度与切换账号
 
-- 菜单栏只显示一个图标，点击查看额度。
-- 根据接口返回的实际窗口显示 5h、7d 等限额，不根据套餐名称虚构窗口。
-- 支持多个 Claude / GPT 账号、手动刷新和统一诊断。
-- 账号管理放在设置中；设置与仪表在同一面板内切换。
-- 设置中可选择跟随系统、简体中文或 English，切换立即生效。
-- 更新使用 Sparkle，对 GitHub Releases 的更新包与更新源进行 Ed25519 签名验证。
+- 百分比和进度条均表示**剩余**。按接口实际返回的窗口展示 5 小时、7 天等限额。悬停查看预计重置时间；到点后复核，不把倒计时结束当成已恢复。
+- 多账号时，点目标账号旁的「切换」。QuotaBar 会核对双方身份，原子交换两个 `auth.json` 并复核。原账号保留在另一行，可切回。切换前请先结束正在登录或续期的操作。
+- 仅支持同一卷上、当前用户私有、使用文件登录的两个不同 Codex 账号。共用该默认登录的客户端可跟随切换；已打开的会话可能需要重启。独立 OAuth、钥匙串和 API Key 不随之切换。
+- 只想临时使用另一个账号？点击终端图标选择账号启动新会话，不修改默认登录。兼容的 Rebon 版本也可选择 provider 或托管 Codex。
+- `⌘R` 刷新当前页面，`⌘,` 打开设置，`Esc` 返回。支持中文、英文、深浅色模式和电池供电时降频。
 
-## 登录与数据
+## 订阅比价
 
-当前发布包支持 **Apple Silicon、macOS 27 或更新版本**。GPT 额度查询需要安装 Codex CLI；Claude Code 当前账号识别需要 Claude Code CLI。额度查询不会启动模型对话。
+<p align="center">
+  <img src="assets/screenshots/03-订阅比价.png" width="46%" alt="Plus 与 Pro 四档第三方报价">
+  <img src="assets/screenshots/04-套餐置顶.png" width="46%" alt="置顶套餐与本机新低提醒">
+</p>
 
-安装器会自动将应用放到 `~/Applications/QuotaBar.app`，已有版本会先备份，无需自行选择路径。
+点击首页的 [PriceAI](https://priceai.cc/channels) 报价，选择一档置顶，点右侧箭头查看来源。可为置顶套餐开启本机新低提醒。截图价格仅为拍摄时的第三方报价，不是官方定价或购买保证。
 
-在设置中分别添加 Claude 或 GPT 账号。新增 GPT 账号使用独立 CLI 登录目录，不覆盖原有 Codex CLI 登录。后台刷新不请求钥匙串交互授权；需要切换 Claude Code 账号时，由用户主动操作。
-
-Claude 账号切换会同步共享凭据与 Claude 身份文件，保留原配置并在失败时回滚。切走前保存当前账号最新凭据；后台不主动续期 Claude Code 当前正在使用的共享登录。已有 Rebon／Claude Code 会话可能缓存旧账号，需要停止后重试才能读取新登录。登录有效不等于额度可用，切到已用满的账号仍会遇到对应限额。
-
-账号资料保存在本机的 `~/.config/quotabar`。固定身份的凭据助手只管理 QuotaBar 私有钥匙串资料；Claude Code 的共享凭据通过 Apple 的 `security` 工具原地更新，避免原生写入重置签名分区。更新前检查钥匙串解锁状态和访问权限，权限不足时直接失败，不自动弹授权框。令牌通过标准输入传递，不放入进程参数或日志。发布仓库和更新包不包含开发机器上的账号、登录令牌或日志。
+账号与缓存保存在本机。额度查询通过 Codex CLI 完成，不发起模型对话。比价默认开启，通过 `data.priceai.cc` 获取公开快照，不附带 Codex 账号或凭据；可在设置中关闭。
 
 ## 开发：从源码构建
 
@@ -42,7 +47,7 @@ bash build.sh
 bash scripts/check.sh
 ```
 
-构建结果位于 `build/QuotaBar.app`。构建脚本会下载并校验固定版本的 Sparkle。`support/credential-agent-v1` 是固定身份的凭据助手，构建会核对源码和二进制摘要，不会在升级时重新编译或替换已安装的凭据助手。
+构建结果位于 `build/QuotaBar.app`。构建脚本会下载并校验固定版本的 Sparkle。发行版以 `CODEX_ONLY` 编译，不打包旧版凭据助手。`bash scripts/channels_preview.sh` 可运行比价回归测试并生成独立预览。
 
 退出现有 QuotaBar 后，可运行 `python3 scripts/install.py` 安装，再运行 `python3 scripts/start.py` 启动并配置登录时启动。安装前会备份旧应用。
 
@@ -55,7 +60,7 @@ python3 scripts/package_release.py
 python3 scripts/package_dmg.py
 ```
 
-脚本验证签名、凭据助手摘要，生成应用压缩包、签名的 `appcast.xml`、DMG 安装器与 SHA-256 清单。签名私钥留在发布者机器的 `~/.local/share/quotabar-update-signing/ed25519.key`，不可提交仓库或放入应用。
+脚本验证应用签名与更新公钥，生成应用压缩包、签名的 `appcast.xml`、DMG 安装器与 SHA-256 清单。签名私钥留在发布者机器的 `~/.local/share/quotabar-update-signing/ed25519.key`，不可提交仓库或放入应用。
 
 发布时将版本目录中的 `.zip`、`.dmg`、`appcast.xml`、`SHA256SUMS` 上传至对应 GitHub Release，核对公开下载地址。自动更新使用签名 ZIP，首次安装使用 DMG。
 
